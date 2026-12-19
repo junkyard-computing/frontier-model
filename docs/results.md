@@ -921,3 +921,31 @@ The CPU drives the CPU-cluster sensor (the one that triggers the 85 C pauses) an
 UFS reads heat the skin as much as the CPU does, probably because the UFS part sits near the skin sensor.
 Fewer flash bytes per token would therefore cut skin and some battery heat, not the pauses. To tighten: rerun
 with full cool-downs between phases and the order swapped.
+
+## llama.cpp fork rebased to b13329 (2026-12-18)
+
+The llama.cpp changes moved from `patches/llama.cpp-estore.patch` to the fork
+[junkyard-computing/llama.cpp](https://github.com/junkyard-computing/llama.cpp), now a submodule at
+`third_party/llama.cpp`. Branch `fm/estore` keeps the old base (4da6337, b11223) that every result above used;
+`fm/estore-b13329` (b1368b6) is the same work rebased onto b13329 (1f073164f, 2026-12-15), which runs Qwen4.
+
+What changed in the rebase:
+- Upstream added an MoE expert cache (`llama-moe-cache`, ggml-org/llama.cpp#33963, #34635): recently used experts
+  in a GPU buffer, misses uploaded or run on the CPU, direct I/O from the model file when experts do not fit in RAM.
+  Layers that estore streams bypass it; `build_moe_ffn` hands the estore slots to upstream's `build_experts`.
+- Upstream now derives the small-tile WM from the subgroup size, giving the MUL_MAT_ID tiles our subgroup-16
+  (Mali) fix set, so that fix is dropped. Upstream applies it to the plain matmul tiles too, which faulted panvk
+  (CS_BUS_FAULT) on b11223.
+- Per-expert scales are now looked up by tensor (`get_weight_scale`, `get_input_scale`, Hadamard rotations);
+  estore refuses models that use them, since the pools replace the expert tensors.
+
+Host checks (laptop, i7-11800H, Qwen3-30B-A3B Q4_K_M, sha256 0d003f66…aa8f5):
+
+| check | result |
+|---|---|
+| expert pack vs GGUF | 6,144 bundles byte-identical |
+| logits, stock vs streamed (64-token prefill, 3 GB pool, CPU, repacking off) | **bitwise identical** (ppl 11.120 both) |
+| test-backend-ops MUL_MAT_ID, Vulkan on the RTX 3060, default and `GGML_VK_MMV_ID_MAX_TOKENS=512` | pass |
+
+Not yet checked on the Fold: the CPU+GPU split (`FM_ESTORE_SPLIT`), dma-buf import under panvk, the plain-tile
+fault, and decode speed against the b11223 build.

@@ -62,7 +62,7 @@ never touched, so their mmap costs no RAM.
 | Expert pack + index | `tools/relayout` | done; verified byte-identical (Qwen3-30B-A3B, 6144 bundles, 0% padding) |
 | Expert store: udmabuf pools, io_uring scatter reads, per-group LRU, capped prefetch queue (demand priority) | `runtime/estore.{h,c}` | done; memfd→udmabuf→O_DIRECT path works (host udmabuf caps at 64 MB; mainline default is INT_MAX) |
 | Replay harness (real I/O, modelled compute) | `runtime/replay.c` → `fm-replay` | done |
-| `expert_residency` op + pool tensors in llama.cpp | `patches/llama.cpp-estore.patch` (`FM_ESTORE_PACK=...`) | done, CPU; logits **bitwise identical** to stock with repacking off (64-token prefill, 3 GB pool, eviction exercised) |
+| `expert_residency` op + pool tensors in llama.cpp | llama.cpp fork, `third_party/llama.cpp` (`FM_ESTORE_PACK=...`) | done, CPU; logits **bitwise identical** to stock with repacking off (64-token prefill, 3 GB pool, eviction exercised) |
 | Predictor hook → prefetch queue | llama.cpp estore op (`FM_ESTORE_PRED`, `_P`, `_M`, `FM_ESTORE_PREFETCH_QD`) | done on CPU; greedy output identical; +80% tok/s in real-I/O replay ([results.md](results.md)) |
 | Predictor on the TPU (finch executables for the int8 2048->1024->512 nets) | tensor-tpu + estore op | next |
 | Vulkan: import the pool dma-bufs as ggml buffers (`FM_ESTORE_VK=<dev>`) | llama.cpp ggml-vulkan (app side: `ggml_backend_vk_buffer_from_dmabuf`) | done; on the Intel iGPU (ANV) logits are bitwise identical between 16- and 48-slot pools; vs CPU: argmax 94%, KL 0.024, in line with GPU numerics (stock GPU attention alone gives KL 0.013) |

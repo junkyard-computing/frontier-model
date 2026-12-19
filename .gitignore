@@ -4,7 +4,7 @@
 /build/
 /result
 __pycache__/
-/third_party/
+/third_party/*.pre-submodule/
 /build-es/
 /build-vk/
 /build-finch/

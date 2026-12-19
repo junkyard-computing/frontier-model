@@ -4,8 +4,9 @@ project(frontier-model CXX C)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Upstream llama.cpp checkout, built out-of-tree (never modified from here).
-set(LLAMA_CPP_DIR "${CMAKE_SOURCE_DIR}/../llama.cpp" CACHE PATH "llama.cpp source tree")
+# llama.cpp: the junkyard-computing fork, a submodule (branch fm/estore-b13329). Without
+# -DLLAMA_FM_ESTORE_DIR it builds like upstream b13329; point LLAMA_CPP_DIR elsewhere for another tree.
+set(LLAMA_CPP_DIR "${CMAKE_SOURCE_DIR}/third_party/llama.cpp" CACHE PATH "llama.cpp source tree")
 
 option(FM_LLAMA_TESTS "also build llama.cpp tests (test-backend-ops) for backend microbenchmarks" OFF)
 set(LLAMA_BUILD_TESTS    ${FM_LLAMA_TESTS} CACHE BOOL "" FORCE)

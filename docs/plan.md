@@ -116,7 +116,7 @@ decode kernel).
 1. Router traces + predictor training — `tools/trace`, `tools/predictor`. **Done** for Qwen3-30B-A3B.
 2. Cache simulator — `tools/sim`. **Done.**
 3. GGUF relayout tool (4 KiB bundles, 64 B sub-alignment) — `tools/relayout`. **Done**, verified.
-4. Streaming runtime in llama.cpp — `runtime/`, `patches/`. **CPU path done** (bitwise-identical output); Vulkan import and cgroup phone emulation still to do. Emulate the phone with a ~10 GB memory
+4. Streaming runtime in llama.cpp — `runtime/`, the llama.cpp fork (third_party/llama.cpp). **CPU path done** (bitwise-identical output); Vulkan import and cgroup phone emulation still to do. Emulate the phone with a ~10 GB memory
    cgroup and 2 GB/s io.max on NVMe; test zero-copy on the Intel iGPU
    (UMA, but coherent, so it can't reproduce the Mali coherency problems).
 5. Phase-0 test kit — `phase0/`. **Scripts done** (guard, sysinfo, fio, baseline bench); aarch64 cross-build and coherency/alignment tests still to do.
