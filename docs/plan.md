@@ -138,3 +138,23 @@ Not pursued now (needs training); kept as a record of what tonight's measurement
 
 Rough ceiling with all of these: ~5-10 tok/s for one user on one phone, 10-20+ on a wired cluster, for a
 ~200B-class model. Today's 235B: 0.67 tok/s on one Fold, ~3-5 tok/s estimated for a wired cluster.
+
+## Watch list: TurboQuant KV-cache compression (noted 2026-11-04)
+
+[TurboQuant](https://research.google/blog/turboquant-redefining-ai-efficiency-with-extreme-compression/)
+(Google Research, ICLR 2026): training-free vector quantization (random rotation, PolarQuant on coordinate
+pairs, a 1-bit QJL correction for the residual). Reported: 3-bit KV cache with no measurable accuracy loss on
+LongBench / needle-in-a-haystack (Gemma, Mistral, Llama-3.1-8B), >= 6x less KV memory, up to 8x faster
+attention logits on H100. It compresses the KV cache and search embeddings, not weights.
+
+* **Today: negligible.** Qwen3-235B's KV is ~96 KB/token at q8_0 (4 KV heads x 128 x 94 layers), ~200 MB at
+  our 2048-token server context; 3 bits frees ~120 MB, 1-2% more expert pool. Attention is a small share of
+  decode time at this context.
+* **Matters for long context.** At 32k tokens the q8_0 KV is ~3 GB (half the expert pool); at 3 bits
+  ~1.1 GB. This is what would make long chats or documents, or several concurrent users, fit on one Fold.
+  If llama.cpp gains a TurboQuant-style KV type: a config change plus a quality check (not yet checked
+  whether it exists).
+* **Weights (separate idea, untested).** Rotation-based weight quantization (QuIP#, QuaRot) reaches ~2 bits
+  with less loss than Q2_K, i.e. fewer flash bytes per expert. Caveats: decode is now ~60% compute / ~40%
+  flash wait, and IQ2-family formats ran 1.4-2.8x slower than Q2_K on the phone CPU. Only worth it with a
+  kernel no costlier than Q2_K's.

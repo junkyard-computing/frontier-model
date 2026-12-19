@@ -903,3 +903,21 @@ At full clocks the big cluster hits 85 C every few seconds (all pauses were SoC-
 of them); at the lower caps it never reaches 85 C, and the lost compute speed is smaller than the pauses
 it avoids (flash stall also fell, 116 -> 93 s, with fewer pause-interrupted reads). The sustained limit is the
 SoC sensor, not battery heat per token. Server default is now these caps (scripts/phone/serve-run.sh).
+
+## Heat sources: UFS vs CPU (2026-11-23)
+
+Kernel rc5-00178, on the charger, X1 capped 2.05 GHz, 3 min per phase, run back to back (each phase started
+from where the previous one ended, so the CPU phase started warmer). Pure UFS: 4 parallel `dd iflag=direct`
+readers on the pack, 1.50 GB/s, CPU 7.8% busy. Pure CPU: test-backend-ops MUL_MAT_ID q2_K on cores 4-7 from RAM.
+
+| sensor | idle | pure UFS reads | pure CPU matmul |
+|---|---|---|---|
+| big-thermal (CPU cluster) | 37.0 -> 35.0 | 35.0 -> 42.0 (+7.0) | 42.0 -> 71.0 (+29.0) |
+| skin_therm | 29.7 -> 30.4 | 30.4 -> 36.2 (+5.8) | 36.2 -> 40.7 (+4.5) |
+| battery (hotter cell) | 26.2 -> 27.1 | 27.1 -> 28.5 (+1.4) | 28.5 -> 32.7 (+4.2) |
+| neutral_therm (board) | 27.6 -> 28.4 | 28.4 -> 30.1 (+1.7) | 30.1 -> 34.4 (+4.3) |
+
+The CPU drives the CPU-cluster sensor (the one that triggers the 85 C pauses) and most of the battery heating;
+UFS reads heat the skin as much as the CPU does, probably because the UFS part sits near the skin sensor.
+Fewer flash bytes per token would therefore cut skin and some battery heat, not the pauses. To tighten: rerun
+with full cool-downs between phases and the order swapped.
