@@ -48,6 +48,16 @@ def expert_tensors(parts):
         m = EXPS.match(t.name)
         if m:
             layers.setdefault(int(m.group(1)), {})[m.group(2)] = (pi, t)
+    # leave out the trailing next-token-prediction (MTP) layers: llama.cpp does not run them, so estore
+    # must see exactly the layers it runs (e.g. Qwen4: block_count 41, nextn_predict_layers 1)
+    arch = field(parts[0][1], "general.architecture")
+    try:
+        n_main = int(field(parts[0][1], f"{arch}.block_count")) - int(field(parts[0][1], f"{arch}.nextn_predict_layers"))
+    except Exception:
+        n_main = None
+    if n_main is not None and any(il >= n_main for il in layers):
+        print(f"leaving out MTP layer(s) {sorted(il for il in layers if il >= n_main)}", file=sys.stderr)
+        layers = {il: d for il, d in layers.items() if il < n_main}
     for il, d in layers.items():
         missing = set(PROJ_ORDER) - set(d)
         if missing:

@@ -24,13 +24,17 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("ref")
     p.add_argument("var")
-    p.add_argument("--vocab", type=int, default=151936, help="n_vocab (Qwen3: 151936)")
+    p.add_argument("--vocab", type=int, default=0, help="n_vocab (default: from the file size; Qwen3 151936, Qwen4 248320)")
     p.add_argument("--skip", type=int, default=16, help="ignore the first K positions (little context)")
     a = p.parse_args()
     toks = np.fromfile(a.ref + ".tok", dtype=np.int32)
     if os.path.exists(a.var + ".tok") and not np.array_equal(toks, np.fromfile(a.var + ".tok", dtype=np.int32)):
         raise SystemExit("the two runs tokenized different text")
     n = len(toks)
+    if not a.vocab:
+        a.vocab, rem = divmod(os.path.getsize(a.ref) // 4, n)
+        if rem:
+            raise SystemExit(f"{a.ref}: size is not {n} rows of float32 logits; pass --vocab")
     R = np.memmap(a.ref, dtype=np.float32, mode="r", shape=(n, a.vocab))
     V = np.memmap(a.var, dtype=np.float32, mode="r", shape=(n, a.vocab))
     kl, nll_r, nll_v, agree = [], [], [], 0
