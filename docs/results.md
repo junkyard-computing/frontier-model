@@ -989,6 +989,26 @@ device at the same places, so those hangs are in the existing driver, not caused
 run (default Mesa, workaround on): on the current Mesa, Qwen3-30B Q4_K_M is correct on the GPU without any
 workaround, because the spiller bug does not reach its shaders.
 
+## Fixed Mesa: Qwen3-30B and Qwen3-235B on the Fold (2026-12-19)
+
+The GPU team fixed the spiller bug in our Mesa fork (5c608fe4: SSA spill slots were aligned relative to the shader's
+own scratch size, so at n=5/7 a 16-byte spill access straddled a 16-byte boundary). It is now the Fold's system
+driver. Full raw MUL_MAT 2946/0 and MUL_MAT_ID 1511/0; neither nossara nor the app's q6_K workaround is needed.
+
+On the fixed Mesa, raw (no workaround):
+
+| check | result |
+|---|---|
+| Qwen3-30B logits, all experts on GPU / split 5 | bitwise identical to every earlier run; vs CPU KL 0.0056 / 0.0104, top-1 100% |
+| **Qwen3-235B UD-Q2_K_XL, split 5 of 8 on the GPU vs CPU-only** (64-token prompt) | **KL 0.0072, p99 0.062, top-1 100%**, perplexity 1.440 vs 1.446; no GPU faults |
+| 235B CPU-only, 128-token prompt + 16 decoded, b11223 vs b13329 | prompt 0.98 / 0.98 tok/s, decode 0.42 / 0.43 tok/s, same tokens |
+| 235B split 5, b11223 | decode 0.34 tok/s (slower than CPU-only); prompt time not valid (see below) |
+
+The split prompt run is thermally bound: the GPU takes the big cores from ~50 to 85-90 C in about 20 s, and the pause
+loop then waited for the battery to reach 41 C, which the phone on its charger barely does (it idles at 41-42 C). One
+run took 6052 s wall time, so the b13329 split run was not done. To measure it, resume on big-cluster temperature with
+the battery at <= 43 C, and time only unpaused work. Why the split decodes slower than the CPU still needs a look.
+
 ## Qwen4-35B-A3B on the laptop (2026-12-19)
 
 The only public Qwen4 (Qwen/Qwen4-35B-A3B): 40 layers + 1 MTP layer, hidden 2048, 256 experts top-8 plus a shared
