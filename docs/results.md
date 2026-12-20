@@ -947,5 +947,97 @@ Host checks (laptop, i7-11800H, Qwen3-30B-A3B Q4_K_M, sha256 0d003f66…aa8f5):
 | logits, stock vs streamed (64-token prefill, 3 GB pool, CPU, repacking off) | **bitwise identical** (ppl 11.120 both) |
 | test-backend-ops MUL_MAT_ID, Vulkan on the RTX 3060, default and `GGML_VK_MMV_ID_MAX_TOKENS=512` | pass |
 
-Not yet checked on the Fold: the CPU+GPU split (`FM_ESTORE_SPLIT`), dma-buf import under panvk, the plain-tile
-fault, and decode speed against the b11223 build.
+Fold checks (2026-12-18, kernel 7.4.0-rc6-00184-g228142dcfc96, PanVK Mesa 26.3.2 git-9ffa5e3092 from the system
+image; X1 capped 2.048 GHz; Qwen3-30B-A3B Q4_K_M + q30b.pack; the b11223 build rerun on the same image for comparison):
+
+| check | result |
+|---|---|
+| logits, stock vs streamed (64 tokens, CPU, repacking off) | **bitwise identical** |
+| logits, b11223 build vs b13329 build (CPU, estore, pool 3 GB) | **bitwise identical** |
+| all experts on the GPU via dma-buf, pool 0.8 vs 7 GB (32 tokens) | **bitwise identical**; vs CPU KL 0.0056, top-1 100% (b11223 build: 0.0047) |
+| split 5 of 8 experts on the GPU, 64-token prompt, GPU 848 MHz | vs CPU KL 0.0104, top-1 100% (b11223 build: 0.0111) |
+| plain-tile fault (CS_BUS_FAULT) | none in any run, including all-GPU |
+| test-backend-ops MUL_MAT_ID, Vulkan0 | 1511/1511 pass |
+| test-backend-ops MUL_MAT, Vulkan0 (900 s limit, not exhaustive) | **7 wrong results**: q3_K n=5 and n=7, q6_K n=7 (ERR 0.2-0.98), no fault |
+
+The rebase is clean on the Fold. The MUL_MAT errors are in Mesa (same shapes as the 2026-10-06 q6_K n=5 fault,
+which the kernel team traced to Bifrost's SSA register allocator); Chris ruled that fixing Mesa comes before any
+235B test, so the 235B old-vs-new speed comparison was stopped after one run (b11223, CPU-only, gamma 1, no TPU:
+128-token prompt 0.98 tok/s, 16 decoded 0.34 tok/s; no comparison yet).
+
+The reinstalled root image has no build tools or liburing: the fork builds in the gpuwork chroot, with Debian's
+liburing 2.9 unpacked (not installed) under `deps/` and found through `LD_LIBRARY_PATH`.
+
+Full test-backend-ops on Vulkan0 with the SSA spiller off (`BIFROST_MESA_DEBUG=nossara`, the stopgap the GPU team
+identified; app q6_K workaround off; 2026-12-19, every op run to completion one at a time, paused at battery 47 C):
+
+| op(s) | result |
+|---|---|
+| MUL_MAT | 2946 pass, **0 wrong** (521 unsupported), 70 min |
+| ROPE, ROPE_BACK | 9 and 4 misses just over tolerance (error 1.0-1.5e-6 vs 9.5e-7), all at ne [128,2,3,1] |
+| FLASH_ATTN_EXT | 71 pass, then device lost (panthor job timeout) |
+| TOP_K | 267 pass, then device lost (job timeout) |
+| MUL_MAT_ID | 449 pass, then the test crashed (SIGSEGV, no kernel message); the run without nossara passed 1511/1511 |
+| all other ops | 0 wrong results; no GPU page faults anywhere |
+| Qwen3-30B logits, all experts on GPU / split 5 | vs CPU KL 0.0056 / 0.0104, top-1 100%, the same as without nossara |
+
+So with the spiller off, MUL_MAT is correct and nothing else in the model path is wrong.
+
+Rerun of the crash points on the default Mesa (spiller on, app workaround off): TOP_K and FLASH_ATTN_EXT lose the
+device at the same places, so those hangs are in the existing driver, not caused by nossara. MUL_MAT_ID on q1_0 passed
+76/76. The Qwen3-30B logits in this raw configuration are **bitwise identical** to the nossara run and to the 12-18
+run (default Mesa, workaround on): on the current Mesa, Qwen3-30B Q4_K_M is correct on the GPU without any
+workaround, because the spiller bug does not reach its shaders.
+
+## Qwen4-35B-A3B on the laptop (2026-12-19)
+
+The only public Qwen4 (Qwen/Qwen4-35B-A3B): 40 layers + 1 MTP layer, hidden 2048, 256 experts top-8 plus a shared
+expert, three linear-attention (SSM) layers per full-attention layer, hyper-connections x4, a sparse-attention
+indexer, and per-layer n-gram ("engram") embeddings. Upstream b13329 runs it as `qwen4exp`.
+
+Quant: unsloth UD-Q4_K_XL (shard 1 24.72 GB sha256 df7f699d…21e6, shard 2 11.52 GB 419b9385…dc4b4; shard 2 is the
+engram table, which llama.cpp reads lazily). Experts are separate gate/up/down tensors (Q4_K/Q5_K gate-up, Q5_K/Q6_K
+down), no Hadamard folding, so estore takes them as they are.
+
+| check (i7-11800H, CPU, repacking off, 64 tokens of wikitext-2) | result |
+|---|---|
+| expert pack (main layers only) vs GGUF | 10,240 bundles byte-identical, 21.39 GB |
+| logits, stock vs streamed (4 GB pool) | **bitwise identical** (ppl 1.383 both) |
+
+The MTP layer has experts too, but llama.cpp does not run it: estore aborted on a 41-layer pack. `pack_experts.py`
+now leaves out the trailing `nextn_predict_layers`. `compare_logits.py` now infers the vocabulary from the file
+(Qwen4 has 248,320 tokens, Qwen3 151,936).
+
+For the Fold (11.6 GB, ~10.8 GB available): ~2.8 GB resident besides the experts, a 5-6 GB expert pool, the engram
+table through the page cache; at most 0.69 GB of expert reads per token before caching. Queued behind the Mesa fix
+and the 235B test.
+
+## Arduino VENTUNO Q: first deployment (2026-12-19)
+
+Board: Dragonwing IQ-8275, Ubuntu 24.04.4, kernel 6.8.0-1080-qcom; CPUs 0-3 Cortex-A78C (0-1 at 2.11 GHz, 2-3 at
+2.36 GHz), CPUs 4-7 Cortex-A55 1.96 GHz; 14 GiB RAM; 59 GB eMMC, no NVMe fitted. The 235B pack (84 GB) doesn't fit,
+so this deployment is Qwen3-30B-A3B Q4_K_M (sparse GGUF 1 GB + q30b.pack 17.6 GB). Built natively on the board
+(gcc 13.3, `-mcpu=native`, CPU backend only) from the fm/estore-b13329 submodule. All runs: 4 threads pinned to
+CPUs 0-3. CPU zones stayed at or below 41 C throughout.
+
+| check | result |
+|---|---|
+| logits, stock (full GGUF, mmap) vs streamed (pool 3 GB, 64 tokens, repacking off) | **bitwise identical**; peak RSS 14.4 GB vs 3.9 GB |
+| stock llama.cpp, full GGUF mmapped from eMMC | pp64 3.17, tg32 3.49 tok/s |
+| estore, pool 6 / 10 / 11 GB | tg64 1.17 / 2.03 / 2.55 tok/s (pp64 2.75 / 4.18 / 4.49) |
+| estore, pool 11 GB + cache-aware routing (gamma 1) | **tg64 5.18 tok/s, pp64 6.59** (hit 93.7%) |
+| llama-server, same config, real chat text | ~6.4 tok/s generation |
+| cache routing quality (256 wikitext tokens, one per step, pool 11 GB) | ppl 9.776 -> 9.988 (+2.2%), KL mean 0.026, p99 0.28, top-1 95.4% |
+
+Without cache routing estore is slower than stock mmap here: the model nearly fits in RAM, so the page cache already
+holds most of it, while each estore miss is a small O_DIRECT read from slow eMMC. Cache routing cuts the misses
+by a third and doubles decode speed.
+udmabuf export fails (`size_limit_mb` 64 on this kernel), which doesn't matter for the CPU path; the GPU zero-copy path
+would need that limit raised. Server: `scripts/ventuno/serve.sh` (runs unprivileged; `CACHE_ROUTE=0` gives stock-exact output).
+
+**Compute ceiling (2026-12-19).** To separate eMMC stalls from compute, Qwen3-30B-A3B UD-Q2_K_XL (11.8 GB, sha256
+a8e68b6d…, fits in RAM) ran stock from the page cache: pp64 8.19, **tg64 6.17 tok/s** on CPUs 0-3. Adding A55 cores
+always hurts decode (6 or 8 threads, any mask: 1.1-2.9 tok/s; prompts unchanged at 7.2-8.4). Quality against Q4_K_M
+(same 256 wikitext tokens): ppl 9.776 -> 10.783 (+10.3%), KL mean 0.235, top-1 84.1%. So the CPU is the limit at about
+6 tok/s; Q4_K_M + estore + cache routing (5.2 bench, ~6.4 chat, +2.2% ppl) is already close to it and stays the default.
+Faster on this board needs the Adreno or Hexagon, not a smaller quant.
