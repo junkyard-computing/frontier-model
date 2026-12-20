@@ -158,3 +158,19 @@ attention logits on H100. It compresses the KV cache and search embeddings, not 
   with less loss than Q2_K, i.e. fewer flash bytes per expert. Caveats: decode is now ~60% compute / ~40%
   flash wait, and IQ2-family formats ran 1.4-2.8x slower than Q2_K on the phone CPU. Only worth it with a
   kernel no costlier than Q2_K's.
+
+## Watch list: MatMul-free ternary LM on Loihi 2 (noted 2026-12-20)
+
+UC Santa Cruz (Eshraghian group) MatMul-free LM, first a June 2024 arXiv preprint; now reported running on
+Intel Loihi 2 at ~2.5 W for ~100 words/s, ~96% less energy than GPU transformers (the team's own numbers;
+press says Nature Computational Science, 2026-12-16, not yet checked against the paper). Weights are ternary
+(-1/0/+1), so matmuls become adds; the 2024 preprint also swaps attention for a recurrent token mixer (no KV
+cache). The models must be trained this way from scratch, and the 2024 ones were a few billion parameters at most.
+
+* **Today: nothing to apply.** No ternary model exists near Qwen3-235B / Qwen4-35B-A3B quality, and none of
+  our platforms has a neuromorphic chip.
+* **Why it would suit us:** ~1.6 bits/weight vs ~2.6-3 for UD-Q2_K_XL is ~40% fewer flash bytes per expert,
+  and add-only math cuts the compute share of decode (~60%, see above). llama.cpp already has ternary types
+  (TQ1_0 / TQ2_0); their speed on the phone CPU is unmeasured (IQ2 formats ran slower than Q2_K).
+* **Trigger:** a released ternary (or MatMul-free) MoE with a small active parameter count. Then: pack it with
+  estore and compare against Q2_K experts. See the parked "Ternary / ~1.6-bit weights" item above.
