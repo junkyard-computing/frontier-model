@@ -1009,6 +1009,24 @@ loop then waited for the battery to reach 41 C, which the phone on its charger b
 run took 6052 s wall time, so the b13329 split run was not done. To measure it, resume on big-cluster temperature with
 the battery at <= 43 C, and time only unpaused work. Why the split decodes slower than the CPU still needs a look.
 
+## Qwen4-35B-A3B on the Fold (2026-12-19)
+
+A sparse copy of the GGUF (`sparse_gguf.py`: 3.33 GB of resident weights, expert ranges left as holes), the
+11.5 GB engram shard and the 21.4 GB expert pack: 36.2 GB copied in 314 s, sha256 identical to the laptop.
+Fixed Mesa, no workarounds, 64-token prompt, 47 positions scored:
+
+| run | vs | KL mean / p99 | top-1 |
+|---|---|---|---|
+| Fold CPU, streamed | laptop CPU, streamed | 0.0060 / 0.042 | 97.9% (1 position) |
+| Fold, 5 of 8 experts on the GPU | Fold CPU | 0.0044 / 0.050 | 97.9% (1 position) |
+| Fold, 5 of 8 experts on the GPU | laptop CPU | 0.0054 / 0.033 | 100% |
+
+Each 64-token prompt took 16-17 s and read 7.3 GB of experts; no GPU faults. The sparse-attention indexer's
+TOP_K_MASK ran (k=16 at this length). At long context the indexer's TOP_K reaches k=512 over 2048 pooled keys,
+which takes the GPU's slow TOP_K path (more than 5 s in one dispatch, so the GPU watchdog would kill it); until
+that is fixed, keep long-context Qwen4 on the CPU for that op. No all-GPU run: without `FM_NO_HOST` the engram
+table could be copied into pinned memory.
+
 ## Qwen4-35B-A3B on the laptop (2026-12-19)
 
 The only public Qwen4 (Qwen/Qwen4-35B-A3B): 40 layers + 1 MTP layer, hidden 2048, 256 experts top-8 plus a shared
