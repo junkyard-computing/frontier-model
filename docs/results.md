@@ -1079,3 +1079,33 @@ always hurts decode (6 or 8 threads, any mask: 1.1-2.9 tok/s; prompts unchanged 
 (same 256 wikitext tokens): ppl 9.776 -> 10.783 (+10.3%), KL mean 0.235, top-1 84.1%. So the CPU is the limit at about
 6 tok/s; Q4_K_M + estore + cache routing (5.2 bench, ~6.4 chat, +2.2% ppl) is already close to it and stays the default.
 Faster on this board needs the Adreno or Hexagon, not a smaller quant.
+
+## GPU top-k and flash-attention fixes merged (2026-12-21)
+
+felix-mainline fixed two GPU hangs (single dispatches past panthor's 5 s job timeout, so the device was lost):
+
+* **TOP_K** (fm/vk-topk-radix, 521af6542 + 3d1db2a16): the n-ary search loop was fully unrolled (6344 instructions,
+  665 spills on the G710); it is now `[[dont_unroll]]`, and top-k uses radix-select whenever no tournament block
+  is at least 2k wide. felix's timings: k=500 10.6 s -> 0.19 s; [1100, 33000] k=16 device lost -> 0.76 s. This
+  removes the long-context Qwen4 indexer limit noted above (k=512 over 2048 keys).
+* **FLASH_ATTN_EXT, head size > 128** (fm/vk-fa-mali, ac330f637): on Mali the scalar FA shader now uses one subgroup
+  per row (row_split = block_rows <= 8) instead of 4 rows per thread; the hsk=512 shader went from 6184 spills to 78.
+
+Both merged into fm/estore-b13329 at 83a5176e7 (frontier-model 9a92574), built on .107 and checked raw
+(kernel 7.4.0 final, Mesa 26.3.2 git-5c608fe426, no workarounds, X1 capped 2.048 GHz, GPU 848 MHz):
+
+| check | result |
+|---|---|
+| test-backend-ops TOP_K, all cases | 535 OK / 0 fail |
+| test-backend-ops MUL_MAT_ID type_a=q1_0 | 76 OK / 0 fail |
+| test-backend-ops FLASH_ATTN_EXT, all cases | 6178 OK / 0 fail (54 unsupported) |
+| GPU faults or job timeouts | 0 |
+| Qwen3-30B gpu-all (32 tok), split5 (64 tok); Qwen4 split5 (64 tok) | logits **bitwise identical** to before the merge |
+
+The full FA sweep took 8.2 h of wall time, mostly cooling: the GPU drives the big cluster to 85-88 C, and the
+run paused seven times. Start gates on .107 are now battery <= 43 C / big <= 55 C (it idles at ~42 C on the
+charger; a 41 C gate stalls).
+
+The GPU page fault in the rc6 pstore (AS1 TRANSLATION_FAULT READ at 0x3FFF3DAAB700) was felix's PAN_REMAT=0 sweep
+on the old Mesa, i.e. the spiller bug fixed in 5c608fe4; host checks find 0 misaligned TLS accesses on the fixed
+Mesa with and without PAN_REMAT. The on-device confirmation is felix's.
