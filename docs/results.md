@@ -1108,4 +1108,6 @@ charger; a 41 C gate stalls).
 
 The GPU page fault in the rc6 pstore (AS1 TRANSLATION_FAULT READ at 0x3FFF3DAAB700) was felix's PAN_REMAT=0 sweep
 on the old Mesa, i.e. the spiller bug fixed in 5c608fe4; host checks find 0 misaligned TLS accesses on the fixed
-Mesa with and without PAN_REMAT. The on-device confirmation is felix's.
+Mesa with and without PAN_REMAT. On .107 (7.4 final, fixed Mesa, raw), default and PAN_REMAT=0 both pass with no
+new faults: MUL_MAT q3_K 54/0, q6_K 63/0; MUL_MAT_ID q3_K 35/0, q6_K 5/0 (the same sweep on the old Mesa had q3_K
+FAIL=6 and raised this fault). Closed: same bug, no second one.
