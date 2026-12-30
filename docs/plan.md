@@ -174,3 +174,24 @@ cache). The models must be trained this way from scratch, and the 2024 ones were
   (TQ1_0 / TQ2_0); their speed on the phone CPU is unmeasured (IQ2 formats ran slower than Q2_K).
 * **Trigger:** a released ternary (or MatMul-free) MoE with a small active parameter count. Then: pack it with
   estore and compare against Q2_K experts. See the parked "Ternary / ~1.6-bit weights" item above.
+
+## Watch list: Loyal Puli 1.5, a ternary fine-tune of a 30B (noted 2026-12-29)
+
+[Loyal Puli 1.5](https://huggingface.co/LoyalAI/Loyal-Puli-1.5-30B) (2026-12-24): Meta's Muse Glimmer 1.5 30B
+(27.85B parameters, 52 layers, apparently dense) fine-tuned so the attention and MLP projections are ternary
+(25.0B weights, 5.59 GB); K/V and the output head stay 4-bit, embeddings 3-bit. 6.98 GB in all (~2.0 bits per
+parameter), 131K context. Loyal's own benchmarks keep 81-99% of the base model's scores (90% on average over 7);
+against the 16-bit GGUF, TQ1_G has 99.4% top-1 agreement and mean KL 0.0002.
+
+* **It shows ternary can be reached after training.** A fine-tune, not training from scratch, kept ~90% of a
+  30B's quality. That brings the parked "ternary weights" item closer for MoEs too (no ternary MoE released yet).
+* **A poor fit for estore as it is.** Dense, so every token reads the whole 7 GB: it fits in the Fold's RAM
+  with no streaming, but at roughly 2-4 tok/s by bandwidth (estimate, not measured), against ~1.5 GB per token
+  for Qwen3-30B-A3B at Q4.
+* **Runtime:** the ternary GGUF (TQ1_G, 7.6 GB) needs Loyal's patch on llama.cpp b13449, with CPU and Metal
+  kernels only: no Vulkan, no ARM or phone numbers published (x86 32 cores: 10 tok/s; M5 Max: 40.7 tok/s).
+  The Q4_K_M-Q8_0 GGUFs need a llama.cpp with `muse-glimmer` support (added 2026-08).
+* **Licence:** Loyal's changes are under the "No Anthropic License v1.0" (base model Apache 2.0): Anthropic may
+  not use it, nobody may use it or its outputs to train, evaluate or improve Claude, and serving it requires the
+  line "Powered by Loyal Puli 1.5 by Loyal". Fine for lab use; keep its outputs out of anything that rates Claude.
+* **Worth a test if wanted:** TQ1_G CPU speed on the Fold against Qwen3-30B-A3B; port the patch to our fork first.
